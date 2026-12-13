@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GB10 Kernel Construction</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#F3F5F7; --content:#FFFFFF; --secondary:#E9EDF2; --line:#CCD3DC; --line-soft:#E1E6EC;
+  --text:#202A35; --text-2:#52606D; --text-3:#697586;
+  --accent:#2454A6; --accent-s:#E8F0FC; --teal:#287A80; --teal-s:#E6F3F2; --violet:#7057A3; --violet-s:#F0EBF8;
+  --valid:#236443; --valid-s:#EAF4ED; --warn:#86520B; --warn-s:#FFF3DB; --err:#A52A2A; --err-s:#FDEBEC;
+  --code-bg:#F7F9FB;
+  --ui:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono","SFMono-Regular",Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --canvas:#12171D; --content:#1A2028; --secondary:#222A34; --line:#35404D; --line-soft:#2A333E;
+    --text:#E4E9EF; --text-2:#A9B4C0; --text-3:#8894A2;
+    --accent:#7FA6EA; --accent-s:#1F2D45; --teal:#6CC0C4; --teal-s:#173235; --violet:#B39DE0; --violet-s:#2A2340;
+    --valid:#7BC79A; --valid-s:#183225; --warn:#E3B062; --warn-s:#3A2C14; --err:#EE8A8A; --err-s:#3C1D1F; --code-bg:#151A21;
+  }
+}
+:root[data-theme="dark"]{
+  --canvas:#12171D; --content:#1A2028; --secondary:#222A34; --line:#35404D; --line-soft:#2A333E;
+  --text:#E4E9EF; --text-2:#A9B4C0; --text-3:#8894A2;
+  --accent:#7FA6EA; --accent-s:#1F2D45; --teal:#6CC0C4; --teal-s:#173235; --violet:#B39DE0; --violet-s:#2A2340;
+  --valid:#7BC79A; --valid-s:#183225; --warn:#E3B062; --warn-s:#3A2C14; --err:#EE8A8A; --err-s:#3C1D1F; --code-bg:#151A21;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--canvas);color:var(--text);font:400 15px/23px var(--ui);-webkit-font-smoothing:antialiased}
+code,.mono{font-family:var(--mono);font-size:12.5px}
+.num,td.r{font-variant-numeric:tabular-nums}
+a{color:var(--accent)}
+button{font:inherit;color:inherit}
+
+.bar{position:sticky;top:0;z-index:5;height:48px;display:flex;align-items:center;gap:14px;padding:0 24px;background:var(--content);border-bottom:1px solid var(--line)}
+.bar .name{font-weight:600;white-space:nowrap}
+.tabs{display:flex;gap:2px;margin-left:12px;height:100%}
+.tab{border:0;background:none;padding:0 12px;height:100%;color:var(--text-2);font-weight:500;cursor:pointer;border-bottom:2px solid transparent}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+.bar .right{margin-left:auto}
+.iconbtn{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--content);color:var(--text-2);font:500 13px var(--ui);cursor:pointer}
+
+.wrap{max-width:1440px;margin:0 auto;padding:22px 24px 56px}
+h1{font-size:22px;line-height:30px;font-weight:600;margin:0 0 6px}
+.lede{margin:0 0 18px;color:var(--text-2);max-width:96ch}
+.sec{background:var(--content);border:1px solid var(--line);border-radius:8px;margin-bottom:16px}
+.sh{display:flex;align-items:baseline;gap:10px;padding:13px 18px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+.sh h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.sh .r{margin-left:auto;font-size:12px;color:var(--text-3)}
+.sb{padding:14px 18px 18px}
+.sub{font-size:13px;font-weight:600;color:var(--text-2);margin:18px 0 8px}
+.sub:first-child{margin-top:0}
+.muted{color:var(--text-3)}
+.small{font-size:12.5px;line-height:19px}
+
+table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:20px}
+th{text-align:left;font-weight:500;font-size:12px;color:var(--text-2);background:var(--secondary);padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:6px 10px;border-bottom:1px solid var(--line-soft);vertical-align:top}
+td.r,th.r{text-align:right}
+.tbl{border:1px solid var(--line);border-radius:6px;overflow:auto}
+.tbl table tr:last-child td{border-bottom:0}
+tr.best td{background:var(--valid-s)}
+tr.click{cursor:pointer}
+tr.click:hover td{background:var(--accent-s)}
+
+.tag{display:inline-block;font:500 11px/18px var(--ui);padding:0 6px;border-radius:4px;background:var(--secondary);color:var(--text-2);white-space:nowrap;margin:1px 2px 1px 0}
+.tag.ok{background:var(--valid-s);color:var(--valid)}
+.tag.no{background:var(--err-s);color:var(--err)}
+.tag.wa{background:var(--warn-s);color:var(--warn)}
+.tag.ac{background:var(--accent-s);color:var(--accent)}
+.tag.te{background:var(--teal-s);color:var(--teal)}
+.tag.vi{background:var(--violet-s);color:var(--violet)}
+.role{display:inline-block;font:500 11px/18px var(--ui);padding:0 7px;border-radius:4px;white-space:nowrap}
+.role.llm{background:var(--violet-s);color:var(--violet)}
+.role.ck{background:var(--teal-s);color:var(--teal)}
+.role.sch{background:var(--accent-s);color:var(--accent)}
+.role.dev{background:var(--secondary);color:var(--text-2)}
+
+/* flow */
+.flow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.fs{border:1px solid var(--line);border-radius:6px;padding:10px 12px;position:relative;background:var(--content)}
+.fs .n{font:500 11px var(--mono);color:var(--text-3)}
+.fs b{display:block;font-weight:600;font-size:14px;margin:2px 0 4px}
+.fs p{margin:6px 0 0;font-size:12.5px;line-height:18px;color:var(--text-2)}
+.fs:not(:last-child)::after{content:"→";position:absolute;right:-10px;top:14px;color:var(--text-3);font-size:13px}
+.loopnote{margin-top:10px;font-size:12.5px;color:var(--text-3)}
+
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.kv div{padding:9px 12px;border-right:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);margin:0 -1px -1px 0}
+.kv b{display:block;font-size:17px;line-height:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.kv span{font-size:11.5px;color:var(--text-2)}
+
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.grid2>*{min-width:0}
+
+/* ratio plot */
+.rp{width:100%;height:auto;display:block}
+.rp text{fill:var(--text-3);font:11px var(--ui)}
+.rp .lab{fill:var(--text);font:500 12px var(--ui)}
+.rp .gl{stroke:var(--line-soft)} .rp .one{stroke:var(--text-3);stroke-dasharray:3 3}
+.rp .p{stroke:var(--accent);stroke-width:6;stroke-linecap:round}
+.rp .l{stroke:var(--teal);stroke-width:6;stroke-linecap:round}
+.key{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--text-2);margin-top:6px}
+.key i{display:inline-block;width:16px;height:6px;border-radius:3px;vertical-align:2px;margin-right:6px}
+
+/* cases */
+.cases{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.case{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--content);font:500 13.5px var(--ui);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.case small{font:400 12px var(--ui);color:var(--text-3)}
+.case:hover{border-color:var(--accent)}
+.case.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.case.on small{color:rgba(255,255,255,.78)}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;align-items:start}
+.layout>*{min-width:0}
+.rail{position:sticky;top:64px}
+.rail .rh{padding:12px 14px 8px;border-bottom:1px solid var(--line-soft)}
+.rail .rh b{display:block;font-size:13px;font-weight:600}
+.rail .rh span{font-size:12px;color:var(--text-3);line-height:16px;display:block;margin-top:2px}
+.lv{position:relative;padding:8px 12px 8px 44px;border-left:3px solid transparent;border-bottom:1px solid var(--line-soft)}
+.lv:last-child{border-bottom:0}
+.lv .no{position:absolute;left:14px;top:9px;width:20px;height:20px;border-radius:4px;border:1px solid var(--line);display:grid;place-items:center;font:500 11px var(--ui);color:var(--text-2);background:var(--content)}
+.lv .nm{font-size:13.5px;font-weight:500;line-height:20px}
+.lv .ts{margin-top:3px;display:flex;flex-direction:column;gap:1px}
+.lv .ts a{font:11px/16px var(--mono);color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;text-decoration:none}
+.lv .ts a:hover{color:var(--accent)}
+.lv .ts a.new{color:var(--violet)}
+.lv.used{background:var(--accent-s);border-left-color:var(--accent)}
+.lv.used .no{background:var(--accent);border-color:var(--accent);color:#fff}
+.lv:not(.used) .nm{color:var(--text-3)}
+
+.rounds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rd{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--content);cursor:pointer;text-align:left}
+.rd:hover{border-color:var(--accent)}
+.rd.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-s)}
+.rd .t{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:14px}
+.rd .v{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin-top:8px}
+.rd .v div{font-size:11.5px;color:var(--text-2);line-height:15px}
+.rd .v b{display:block;font-size:15px;line-height:20px;color:var(--text);font-variant-numeric:tabular-nums;font-weight:600}
+
+.txt{margin:4px 0 10px;font-size:13.5px;line-height:21px;max-width:110ch}
+.txt b{font-weight:600;color:var(--text-2)}
+.quote{border-left:3px solid var(--violet);background:var(--violet-s);padding:8px 12px;border-radius:0 6px 6px 0;margin:0 0 10px}
+.quote.rv{border-left-color:var(--teal);background:var(--teal-s)}
+.quote .txt{margin:4px 0}
+.pt{font:11.5px/17px var(--mono);color:var(--text-2);word-break:break-word}
+.scatter{width:100%;max-width:440px;height:auto;display:block}
+.scatter text{fill:var(--text-3);font:10px var(--ui)}
+.scatter .ax{stroke:var(--line)}
+.scatter .d{stroke:var(--text-3);stroke-dasharray:3 4}
+.anchor{scroll-margin-top:64px}
+details.more{margin-top:10px}
+details.more>summary{cursor:pointer;font-size:13px;color:var(--accent);padding:4px 0;list-style:none}
+details.more>summary::before{content:"▸ ";color:var(--text-3)}
+details.more[open]>summary::before{content:"▾ "}
+details.more>.quote,details.more>.tbl{margin-top:8px}
+.jump{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 0}
+.jump a{font-size:12.5px;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:1px 10px;color:var(--text-2)}
+.jump a:hover{border-color:var(--accent);color:var(--accent)}
+
+/* templates */
+.tl{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}
+.tl>*{min-width:0}
+.tlist{max-height:calc(100vh - 140px);overflow:auto;position:sticky;top:64px}
+.tlist .g{padding:8px 14px 4px;font:600 12px var(--ui);color:var(--text-2);background:var(--secondary);border-bottom:1px solid var(--line-soft);position:sticky;top:0}
+.ti{display:block;width:100%;border:0;border-bottom:1px solid var(--line-soft);background:none;text-align:left;padding:7px 14px;cursor:pointer}
+.ti:hover{background:var(--accent-s)}
+.ti.on{background:var(--accent-s);box-shadow:inset 3px 0 0 var(--accent)}
+.ti .id{font:12.5px var(--mono)}
+.ti .s{font-size:11.5px;color:var(--text-3);line-height:15px;display:block;margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.filter{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line-soft)}
+.filter input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:6px;background:var(--code-bg);color:var(--text);padding:0 10px;font:13px var(--ui)}
+.expr{font:12px/18px var(--mono);background:var(--code-bg);border:1px solid var(--line-soft);border-radius:4px;padding:1px 6px;display:inline-block;word-break:break-word}
+
+/* verification */
+.stack{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--secondary);min-width:160px}
+.stack i{display:block;height:100%}
+.c-proved{background:var(--valid)} .c-bounded{background:var(--accent)} .c-test{background:var(--text-3);opacity:.6} .c-unresolved{background:var(--warn)} .c-cex{background:var(--err)}
+.defs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.defs div{border:1px solid var(--line-soft);border-radius:6px;padding:8px 10px;font-size:12.5px;line-height:18px;color:var(--text-2)}
+.defs b{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;font-size:13px;margin-bottom:2px}
+.defs b i{width:10px;height:10px;border-radius:2px;display:inline-block}
+
+[hidden]{display:none!important}
+@media (max-width:1100px){
+  .layout,.tl{grid-template-columns:minmax(0,1fr)}
+  .rail,.tlist{position:static;max-height:none}
+  .flow{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .fs:nth-child(3)::after{display:none}
+  .defs{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:720px){
+  .wrap{padding:16px 16px 40px}
+  .bar{padding:0 10px;gap:4px}.bar .name{display:none}.tabs{margin-left:0}.tab{padding:0 6px;font-size:13.5px}.iconbtn{padding:0 6px}
+  .flow,.grid2,.rounds,.defs{grid-template-columns:minmax(0,1fr)}
+  .fs::after{display:none}
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="name">Template-driven kernel construction · GB10</span>
+  <nav class="tabs" id="tabs">
+    <button class="tab" data-v="overview">Overview</button>
+    <button class="tab" data-v="cases">Cases</button>
+    <button class="tab" data-v="templates">Templates</button>
+    <button class="tab" data-v="verification">Verification</button>
+  </nav>
+  <div class="right"><button class="iconbtn" id="theme" title="Toggle theme">Theme</button></div>
+</header>
+<main class="wrap">
+  <section id="v-overview" hidden></section>
+  <section id="v-cases" hidden></section>
+  <section id="v-templates" hidden></section>
+  <section id="v-verification" hidden></section>
+</main>
+<script src="data.js"></script>
+<script>
+const D = window.SHOWCASE, ROWS = D.rows, LV = D.levels;
+const TM = Object.fromEntries(D.templates.map(t => [t.id, t]));
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const us = v => v == null ? "–" : v >= 1000 ? v.toFixed(0) : v >= 100 ? v.toFixed(1) : v.toFixed(2);
+const rng = (o, f = us) => o ? (f(o.min) === f(o.max) ? f(o.min) : `${f(o.min)}–${f(o.max)}`) : "–";
+const r3 = v => v.toFixed(3);
+const pct = v => v == null ? "–" : (v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+const pt = p => Object.entries(p || {}).map(([k, v]) => `${k}=${v}`).join(" ");
+const fmtDom = d => Array.isArray(d) ? d.join(", ") : d && typeof d === "object" && "lo" in d ? `${d.lo} … ${d.hi}` : d == null ? "" : typeof d === "object" ? JSON.stringify(d) : String(d);
+const lvl = (a, b) => a == null ? "–" : a === b ? `${a}` : `${a}→${b}`;
+const tlink = (id, cls = "") => `<a class="tref ${cls}" data-t="${esc(id)}" href="#templates/${encodeURIComponent(id)}">${esc(id)}</a>`;
+const verdict = o => !o ? "" : o.max < 0.97 ? "ok" : o.min > 1.03 ? "no" : "";
+
+/* ---------- Overview ---------- */
+function overview(){
+  const steps = [
+    ["Author", "llm", "Retrieves Templates from the shared library, composes a chain across levels, declares the program family and a MIP cost model. May write or revise Templates."],
+    ["Check", "ck", "Proves Template obligations, enumerates the legal domain, checks that every variable changes the program, and launches points near resource limits."],
+    ["Search", "sch", "MIP selects 8 mutually distinct points; the author adds 3 exploratory points, plus 1 random point and up to 10 single-variable contrasts. Every MIP pick is re-priced against exhaustive enumeration."],
+    ["Candidate check", "ck", "Each point is checked before compilation; refused points are not compiled."],
+    ["Measure", "dev", "One device job: compile, numerical check including boundary inputs, kernel allow-list, and interleaved timing against the incumbent."],
+    ["Review", "llm", "Reads the round's evidence, diagnoses model errors, proposes a direction for the next round, or stops."],
+  ];
+  const tot = ROWS.reduce((a, r) => { for (const k of ["proved","bounded","test","unresolved","counterexample"]) a[k] = (a[k] || 0) + r.proof[k]; return a }, {});
+  const n = Object.values(tot).reduce((a, b) => a + b, 0);
+  const cnt = k => ROWS.reduce((a, r) => (a[verdict(r.final[k]) || "par"]++, a), {ok:0, par:0, no:0});
+  const cl = cnt("vs_lib");
+  $("#v-overview").innerHTML = `
+  <h1>Template-driven kernel construction on GB10</h1>
+  <p class="lede">An author agent composes verified Templates into a program family and a cost model; a checker proves the Template obligations and the legal domain; a MIP picks points that are measured on the device; a reviewer agent reads the evidence and directs the next round. Each row below is one operator shape, at most three rounds, followed by three interleaved confirmation batches against the production library. For three shapes the fastest of three independent runs is kept.</p>
+  <div class="sec"><div class="sh"><h2>One round</h2><span class="r"><span class="role llm">agent</span> <span class="role ck">checker</span> <span class="role sch">solver</span> <span class="role dev">device</span></span></div><div class="sb">
+    <div class="flow">${steps.map((s, i) => `<div class="fs"><span class="n">${i + 1}</span><b>${s[0]}</b><span class="role ${s[1]}">${{llm:"agent",ck:"checker",sch:"solver",dev:"device"}[s[1]]}</span><p>${s[2]}</p></div>`).join("")}</div>
+    <div class="loopnote">The next round's author receives the review, the best points so far and the last round's measurements. Agents write Templates, chains, families and cost models; measurements and proof status are written only by the checker, solver and device. Evaluation-only references are not visible to agents.</div>
+  </div></div>
+
+  <div class="sec"><div class="sh"><h2>Results</h2><span class="r">ratio = ours / reference, below 1 is faster · range over 3 same-batch confirmation batches</span></div><div class="sb">
+    <div class="kv" style="margin-bottom:14px">
+      <div><b>${ROWS.length}</b><span>operator shapes, 8 operators</span></div>
+      <div><b>${cl.ok} / ${cl.par} / ${cl.no}</b><span>vs production library: faster / within 3% / slower</span></div>
+      <div><b>${n}</b><span>obligations in the final chains</span></div>
+      <div><b>${tot.counterexample}</b><span>counterexamples</span></div>
+    </div>
+    <div class="grid2">
+      <div class="tbl"><table><tr><th>Operator</th><th>Shape</th><th class="r">Ours µs</th><th>Production library</th><th class="r">vs library</th></tr>
+      ${ROWS.map(r => `<tr class="click" data-case="${r.id}"><td>${esc(r.op)}</td><td class="mono">${esc(r.shape)}</td><td class="r">${rng(r.final.best_us)}</td>
+<td class="small">${esc(r.library)}</td>
+        <td class="r"><span class="tag ${verdict(r.final.vs_lib)}">${rng(r.final.vs_lib, r3)}</span></td></tr>`).join("")}</table></div>
+      <div>${ratioPlot()}<div class="key"><span><i style="background:var(--teal)"></i>ours / production library</span><span class="muted">dashed line: parity</span></div>
+      <p class="small muted" style="margin-top:12px">Bars span the three confirmation batches. Click a row to open its rounds; SwiGLU M=1024 includes the recorded agent text.</p></div>
+    </div>
+  </div></div>`;
+  document.querySelectorAll("#v-overview tr.click").forEach(tr => tr.onclick = () => go(`cases/${tr.dataset.case}`));
+}
+function ratioPlot(){
+  const W = 520, rowH = 24, top = 22, left = 150, right = 16, H = top + ROWS.length * rowH + 22;
+  const lo = 0.6, hi = 1.2, X = v => left + (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (W - left - right);
+  let s = `<svg class="rp" viewBox="0 0 ${W} ${H}">`;
+  for (let v = 0.6; v <= 1.2001; v += 0.1){ s += `<line class="gl" x1="${X(v)}" x2="${X(v)}" y1="${top - 6}" y2="${H - 18}"/><text x="${X(v)}" y="${H - 4}" text-anchor="middle">${v.toFixed(1)}</text>` }
+  s += `<line class="one" x1="${X(1)}" x2="${X(1)}" y1="${top - 6}" y2="${H - 18}"/>`;
+  ROWS.forEach((r, i) => {
+    const y = top + i * rowH + rowH / 2;
+    s += `<text class="lab" x="${left - 10}" y="${y + 4}" text-anchor="end">${esc(r.op)} ${esc(r.shape)}</text>`;
+    const l = r.final.vs_lib;
+    if (l) s += `<line class="l" x1="${X(l.min)}" x2="${Math.max(X(l.max), X(l.min) + .5)}" y1="${y}" y2="${y}"><title>vs library ${rng(l, r3)}</title></line>`;
+  });
+  return s + `</svg>`;
+}
+
+/* ---------- Cases ---------- */
+let CUR = {c: (ROWS.find(r => r.walkthrough) || ROWS[0]).id, r: null};
+function cases(){
+  const row = ROWS.find(r => r.id === CUR.c) || ROWS[0];
+  const k = CUR.r ?? row.rounds.length - 1, rd = row.rounds[k];
+  const ops = [...new Set(ROWS.map(r => r.op))];
+  const best = r => { const t = r.picks.filter(p => p.us).map(p => p.us); return t.length ? Math.min(...t) : null };
+  $("#v-cases").innerHTML = `
+  <div class="cases">${ops.map(o => ROWS.filter(r => r.op === o).map(r => `<button class="case ${r.id === row.id ? "on" : ""}" data-case="${r.id}">${esc(r.op)} <small>${esc(r.shape)}${r.walkthrough ? " · walkthrough" : ""}</small></button>`).join("")).join("")}</div>
+  <div class="layout">
+    <aside class="sec rail"><div class="rh"><b>Refinement levels</b><span>Round ${rd.round}: ${rd.chain.length} bindings, each placed at the level it produces. Violet: written or revised in this run.</span></div>
+      <div>${LV.map((name, i) => { const ts = [...new Set(rd.chain.filter(c => c.to === i + 1).map(c => c.template))];
+        return `<div class="lv ${ts.length ? "used" : ""}"><span class="no">${i + 1}</span><div class="nm">${name}</div>${ts.length ? `<div class="ts">${ts.map(t => tlink(t, rd.templates.new.includes(t) ? "new" : "")).join("")}</div>` : ""}</div>` }).join("")}</div>
+    </aside>
+    <div>
+      <div class="sec"><div class="sh"><h2>${esc(row.op)} ${esc(row.shape)}</h2><span class="r">${esc(Object.entries(row.dims || {}).map(([a, b]) => `${a}=${b}`).join(" · "))}</span></div><div class="sb">
+        <p class="txt" style="margin-top:0">${esc(row.semantics)}</p>
+        <div class="kv">
+          <div><b>${rng(row.final.best_us)}</b><span>ours, µs</span></div>
+          <div><b>${rng(row.final.lib_us)}</b><span>${esc(row.library)}, µs</span></div>
+          <div><b>${rng(row.final.vs_lib, r3)}</b><span>ratio vs library</span></div>
+          <div><b>${row.cost.device_s != null ? (row.cost.device_s / 60).toFixed(1) : "–"}</b><span>device minutes, whole run</span></div>
+        </div>
+        <div class="sub">Rounds</div>
+        <div class="rounds">${row.rounds.map((r, i) => `<button class="rd ${i === k ? "on" : ""}" data-r="${i}">
+          <div class="t">Round ${r.round}${r.review ? `<span class="tag ${r.review.decision === "stop" ? "wa" : "ac"}">${esc(r.review.decision)}</span>` : ""}</div>
+          <div class="v"><div><b>${us(best(r))}</b>best this round, µs</div><div><b>${r.domain.legal.toLocaleString()}</b>legal points</div><div><b>${r.templates.new.length}</b>new Templates</div></div></button>`).join("")}</div>
+        <div class="jump">${[["in","Input"],...(row.walkthrough ? [["au","Author"]] : []),["ch","Chain"],["sp","Search space"],["ms","Measured"],["ct","Contrasts"],["rv","Review"]].map(([a, b]) => `<a href="#" data-j="${a}">${b}</a>`).join("")}</div>
+      </div></div>
+      ${roundDetail(row, k)}
+    </div>
+  </div>`;
+  document.querySelectorAll("#v-cases .case").forEach(b => b.onclick = () => go(`cases/${b.dataset.case}`));
+  document.querySelectorAll("#v-cases .rd").forEach(b => b.onclick = () => { CUR.r = +b.dataset.r; cases() });
+  document.querySelectorAll("#v-cases .jump a").forEach(a => a.onclick = e => { e.preventDefault(); document.getElementById("s-" + a.dataset.j)?.scrollIntoView({behavior:"smooth"}) });
+  bindTrefs("#v-cases");
+}
+function roundDetail(row, k){
+  const r = row.rounds[k], prev = row.rounds[k - 1];
+  const sec = (id, title, right, body) => `<div class="sec anchor" id="s-${id}"><div class="sh"><h2>${title}</h2>${right ? `<span class="r">${right}</span>` : ""}</div><div class="sb">${body}</div></div>`;
+  let h = "";
+  const task = `<p class="txt" style="margin-top:0">Task card: semantics and shape above, numerical tolerance ${esc(Object.entries(row.tolerance || {}).map(([a, b]) => `${a} ${b}`).join(", "))}. The author also reads the visible reference function and the shared Template library.</p>`;
+  const carry = `<p class="small muted">The author receives the previous round's review, the best points so far and the previous round's measurements.</p>`;
+  const pv = prev?.review;
+  h += sec("in", "Input to this round", k ? `review of round ${prev.round}` : "task", !k ? task
+    : pv?.direction || pv?.hypothesis ? `<details class="more"><summary>Review of round ${prev.round}: direction and hypothesis</summary><div class="quote rv">${pv.direction ? `<p class="txt"><b>Direction.</b> ${esc(pv.direction)}</p>` : ""}${pv.hypothesis ? `<p class="txt"><b>Hypothesis.</b> ${esc(pv.hypothesis)}</p>` : ""}</div></details>${carry}`
+    : carry);
+  const a = r.author;
+  if (a) h += sec("au", "Author handoff", "recorded text, walkthrough case", `<details class="more"><summary>Show the author's handoff for round ${r.round}</summary><div class="quote">
+    <p class="txt"><b>Summary.</b> ${esc(a.summary)}</p><p class="txt"><b>Domain.</b> ${esc(a.domain_note)}</p>
+    <p class="txt"><b>Cost model.</b> ${esc(a.model_note)}</p><p class="txt"><b>Expects.</b> ${esc(a.expect)}</p></div></details>`);
+  h += sec("ch", "Templates and chain", `${r.templates.reused.length} reused · ${r.templates.new.length} written or revised`, `
+    ${r.templates.new.length ? `<div style="margin-bottom:10px">${r.templates.new.map(t => `<span class="tag vi">new ${esc(t)}</span>`).join("")}</div>` : ""}
+    <div class="tbl"><table><tr><th>Binding</th><th>Template</th><th>Level</th><th>Applies to</th></tr>
+    ${[...r.chain].sort((x, y) => (x.to ?? 9) - (y.to ?? 9)).map(c => `<tr><td class="mono">${esc(c.key)}</td><td>${tlink(c.template, r.templates.new.includes(c.template) ? "new" : "")}</td><td class="mono">${lvl(c.from, c.to)}</td><td class="small">${esc(c.applies_to)}</td></tr>`).join("")}</table></div>`);
+  const s = r.search || {};
+  h += sec("sp", "Search space and checks", "", `
+    <div class="kv">
+      <div><b>${r.domain.raw.toLocaleString()}</b><span>menu product (${r.domain.vars} variables)</span></div>
+      <div><b>${r.domain.legal.toLocaleString()}</b><span>legal points</span></div>
+      <div><b>${s.binaries ?? "–"}</b><span>MIP binaries</span></div>
+      <div><b>${s.outer ?? "–"}</b><span>outer structural combinations</span></div>
+      <div><b>${s.searched?.toLocaleString() ?? "–"}</b><span>points covered by MIP</span></div>
+      <div><b>${s.solve_s != null ? (+s.solve_s).toFixed(2) + " s" : "–"}</b><span>MIP solve</span></div>
+      <div><b>${s.exhaustive_ok ? "match" : s.exhaustive_ok === false ? "mismatch" : "–"}</b><span>picks vs exhaustive enumeration</span></div>
+      <div><b>${r.accepted ?? "–"} / ${r.checked ?? "–"}</b><span>candidates accepted</span></div>
+      <div><b>${r.proof.proved}/${r.proof.bounded}/${r.proof.test}/${r.proof.unresolved}</b><span>proved / bounded / test / unresolved</span></div>
+      <div><b>${r.reproof_same ? "same" : r.reproof_same === false ? "differ" : "–"}</b><span>full re-proof vs reuse</span></div>
+    </div>
+    <div class="sub">Family variables</div>
+    <div class="tbl"><table><tr><th>Variable</th><th>Domain</th><th>Meaning</th></tr>${r.family.variables.map(v => `<tr><td class="mono">${esc(v.name)}</td><td class="mono">${esc(fmtDom(v.domain))}</td><td class="small">${esc(v.meaning)}</td></tr>`).join("")}</table></div>`);
+  const bestUs = Math.min(...r.picks.filter(p => p.us).map(p => p.us));
+  const src = {mip:"ac", explore:"vi", contrast:"te", random:""};
+  const prow = p => `<tr class="${p.us === bestUs ? "best" : ""}"><td class="mono">${esc(p.pid)}</td><td><span class="tag ${src[p.source] ?? ""}">${esc(p.source)}</span></td><td class="pt">${esc(pt(p.point))}</td><td class="r">${us(p.pred)}</td>
+      <td>${p.accepted === false ? `<span class="tag no">refused</span>` : p.stage && p.stage !== "timed" ? `<span class="tag wa">${esc(p.stage)}</span>` : `<span class="tag ok">ok</span>`}</td><td class="r">${us(p.us)}</td></tr>`;
+  const PH = `<tr><th>Point</th><th>Source</th><th>Assignment</th><th class="r">Model µs</th><th>Check</th><th class="r">Device µs</th></tr>`;
+  const main = r.picks.filter(p => p.source === "mip" || p.us === bestUs), rest = r.picks.filter(p => !main.includes(p));
+  const inc = r.incumbent.map(x => `<tr><td class="mono">best so far</td><td><span class="tag">round ${x.from_round}</span></td><td class="pt">${esc(pt(x.point))}</td><td></td><td></td><td class="r">${us(x.us)}</td></tr>`).join("");
+  h += sec("ms", "Measured points", "one interleaved device batch · median µs", `<div class="grid2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)">
+    <div><div class="tbl"><table>${PH}${main.map(prow).join("")}${inc}</table></div>
+    ${rest.length ? `<details class="more"><summary>${rest.length} more points (exploratory, random and contrast)</summary><div class="tbl"><table>${PH}${rest.map(prow).join("")}</table></div></details>` : ""}
+    <p class="small muted">Shown: the solver's picks and the fastest point of the round. Green row: fastest in this batch.</p></div>
+    <div><div class="sub" style="margin-top:0">Model vs device</div>${scatter(r.picks)}<p class="small muted">Each dot is a timed point of this round. The model is used to rank points; its absolute scale need not match the device.</p></div></div>`);
+  const c = r.contrast;
+  const crow = x => `<tr><td class="mono">${esc(x.var)}</td><td class="mono">${esc(x.from)} → ${esc(x.value)}</td><td class="r">${pct(x.measured_delta)}</td><td class="r">${pct(x.pred_delta)}</td><td><span class="tag ${x.direction === "ok" ? "ok" : x.direction === "wrong" || x.direction === "missed" ? "no" : ""}">${esc(x.direction || "")}</span></td></tr>`;
+  const CH = `<tr><th>Variable</th><th>Change</th><th class="r">Device Δ</th><th class="r">Model Δ</th><th>Direction</th></tr>`;
+  const big = c ? c.rows.filter(x => x.big) : [], small = c ? c.rows.filter(x => !x.big) : [];
+  h += sec("ct", "Single-variable contrasts", c ? `${c.summary?.measured ?? 0} measured · ${big.length} with effect ≥ 5%` : "", c && c.rows.length ? `
+    ${big.length ? `<div class="tbl"><table>${CH}${big.map(crow).join("")}</table></div>` : `<p class="muted">No contrast with an effect of 5% or more.</p>`}
+    ${small.length ? `<details class="more"><summary>${small.length} contrasts below 5%</summary><div class="tbl"><table>${CH}${small.map(crow).join("")}</table></div></details>` : ""}
+    <p class="small muted">Each contrast changes one variable of the best point and is timed in the same batch. Effects of 5% or more must be ordered correctly by the next round's cost model.</p>` : `<p class="muted">No contrast points in this round.</p>`);
+  const v = r.review, vt = v && (v.evidence || v.hypothesis);
+  h += sec("rv", "Review", v ? `decision: ${esc(v.decision)}` : "", v ? `<div style="margin-bottom:8px">${(v.diagnosis || []).map(d => `<span class="tag wa">${esc(d)}</span>`).join("") || `<span class="muted small">no diagnosis category</span>`}</div>
+    ${vt ? `<details class="more"><summary>Show the reviewer's evidence, hypothesis and direction</summary><div class="quote rv">${v.evidence ? `<p class="txt"><b>Evidence.</b> ${esc(v.evidence)}</p>` : ""}${v.hypothesis ? `<p class="txt"><b>Hypothesis.</b> ${esc(v.hypothesis)}</p>` : ""}
+    ${v.direction ? `<p class="txt"><b>Direction.</b> ${esc(v.direction)}</p>` : ""}${v.stop_reason ? `<p class="txt"><b>Stop.</b> ${esc(v.stop_reason)}</p>` : ""}</div></details>`
+    : `<p class="small muted">Diagnosis categories and decision as recorded. The full review text is shown for the walkthrough case, SwiGLU M=1024.</p>`}` : `<p class="muted">No review recorded.</p>`);
+  return h;
+}
+function scatter(picks){
+  const P = picks.filter(p => p.us && p.pred);
+  if (P.length < 2) return `<p class="muted">Fewer than two timed points.</p>`;
+  const W = 400, H = 260, m = 40, xs = P.map(p => p.pred), ys = P.map(p => p.us);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = v => m + (v - x0) / ((x1 - x0) || 1) * (W - m - 12), Y = v => H - m + 8 - (v - y0) / ((y1 - y0) || 1) * (H - m - 8);
+  const col = {mip:"var(--accent)", explore:"var(--violet)", contrast:"var(--teal)", random:"var(--warn)"};
+  return `<svg class="scatter" viewBox="0 0 ${W} ${H}"><line class="ax" x1="${m}" y1="${H - m + 8}" x2="${W - 8}" y2="${H - m + 8}"/><line class="ax" x1="${m}" y1="8" x2="${m}" y2="${H - m + 8}"/>
+    ${P.map(p => `<circle cx="${X(p.pred)}" cy="${Y(p.us)}" r="4" fill="${col[p.source] || "var(--text-3)"}" opacity=".85"><title>${p.pid} (${p.source}): model ${us(p.pred)}, device ${us(p.us)} µs</title></circle>`).join("")}
+    <text x="${m}" y="${H - 14}">model ${us(x0)}–${us(x1)} µs</text><text x="${m + 4}" y="18">device ${us(y0)}–${us(y1)} µs</text>
+    <text x="${W - 8}" y="${H - 14}" text-anchor="end"><tspan fill="var(--accent)">● mip</tspan> <tspan fill="var(--violet)">● explore</tspan> <tspan fill="var(--teal)">● contrast</tspan> <tspan fill="var(--warn)">● random</tspan></text></svg>`;
+}
+
+/* ---------- Templates ---------- */
+let TSEL = null, TQ = "";
+function templates(){
+  const list = D.templates.filter(t => !TQ || (t.id + " " + t.summary + " " + (t.object?.type || "")).toLowerCase().includes(TQ));
+  const t = TM[TSEL] || list[0] || D.templates[0];
+  TSEL = t.id;
+  const groups = LV.map((n, i) => [i + 1, n, list.filter(x => x.to === i + 1)]).filter(g => g[2].length);
+  $("#v-templates").innerHTML = `<div class="tl">
+    <aside class="sec tlist"><div class="filter"><input id="tq" placeholder="Filter ${D.templates.length} Templates" value="${esc(TQ)}"></div>
+      ${groups.map(([i, n, xs]) => `<div class="g">${i} ${n}</div>${xs.map(x => `<button class="ti ${x.id === t.id ? "on" : ""}" data-t="${esc(x.id)}"><span class="id">${esc(x.id)}</span>${x.source === "authored" ? ` <span class="tag vi">authored</span>` : ""}<span class="s">${esc(x.object?.type || "")} · used in ${x.used_in.length}</span></button>`).join("")}`).join("")}
+    </aside>
+    <div>${templateCard(t)}</div></div>`;
+  document.querySelectorAll("#v-templates .ti").forEach(b => b.onclick = () => go(`templates/${encodeURIComponent(b.dataset.t)}`));
+  const q = $("#tq"); q.oninput = () => { TQ = q.value.toLowerCase(); const pos = q.selectionStart; templates(); const n = $("#tq"); n.focus(); n.setSelectionRange(pos, pos) };
+}
+function templateCard(t){
+  const rows = (xs, cols) => xs.length ? `<div class="tbl"><table><tr>${cols.map(c => `<th>${c[0]}</th>`).join("")}</tr>${xs.map(x => `<tr>${cols.map(c => `<td>${c[1](x)}</td>`).join("")}</tr>`).join("")}</table></div>` : `<p class="muted">None.</p>`;
+  const used = t.used_in.map(id => ROWS.find(r => r.id === id)).filter(Boolean);
+  const eff = t.effects || {};
+  const effRows = [...(eff.transactions || []).map(x => ({k:"transaction", id:x.id, d:`${x.kind || x.pattern}${x.count ? ` × ${x.count}` : ""}${x.amounts ? " · " + Object.entries(x.amounts).map(([a, b]) => `${a}: ${b}`).join(", ") : ""}${x.src ? ` · ${x.src}→${x.dst}` : ""}`})),
+    ...(eff.storage || []).map(x => ({k:"storage", id:x.id, d:Object.entries(x).filter(([a]) => a !== "id").map(([a, b]) => `${a}: ${typeof b === "object" ? JSON.stringify(b) : b}`).join(" · ")})),
+    ...(eff.overlap || []).map(x => ({k:"overlap", id:x.id, d:Object.entries(x).filter(([a]) => a !== "id").map(([a, b]) => `${a}: ${typeof b === "object" ? JSON.stringify(b) : b}`).join(" · ")}))];
+  return `<div class="sec"><div class="sh"><h2 class="mono" style="font-size:16px">${esc(t.id)}</h2><span class="tag ac">level ${lvl(t.from, t.to)}</span><span class="tag">${esc(t.change)}</span>${t.source === "authored" ? `<span class="tag vi">authored during these runs</span>` : `<span class="tag">library</span>`}<span class="r">refines ${esc(t.refines)} · produces ${esc((t.produces || []).join(", "))}</span></div><div class="sb">
+    <p class="txt" style="margin-top:0">${esc(t.summary)}</p>
+    <div class="grid2"><div><div class="sub">Object</div><p class="txt"><span class="mono">${esc(t.object?.type)}</span> — ${esc(t.object?.description)}</p>
+      <div class="sub">Program</div><p class="txt">${esc(t.program)}</p></div>
+    <div><div class="sub">Backward map</div><p class="txt">${esc(t.backward_map)}</p>
+      ${t.relation ? `<div class="sub">Refinement relation</div><p class="txt">${esc(t.relation)}</p>` : ""}
+      ${t.scope ? `<div class="sub">Scope</div><p class="txt">${esc(t.scope)}${t.legal ? ` <span class="muted">${esc(t.legal)}</span>` : ""}</p>` : ""}
+      ${t.numeric_risk ? `<div class="sub">Numerics</div><p class="txt">${esc(t.numeric_risk)}</p>` : ""}
+      ${t.assumes?.length ? `<div class="sub">Trusted assumptions</div>${t.assumes.map(a => `<p class="txt"><span class="mono">${esc(a.name)}</span> — ${esc(a.statement)}</p>`).join("")}` : ""}</div></div>
+    <div class="sub">Variables</div>${rows(t.variables, [["Name", v => `<span class="mono">${esc(v.name)}</span>`], ["Kind", v => `${esc(v.kind)} · ${esc(v.binding)}`], ["Domain", v => `<span class="mono">${esc(fmtDom(v.domain))}</span>`], ["Meaning", v => `<span class="small">${esc(v.meaning)}</span>`]])}
+    <div class="sub">Constraints and preconditions</div>${rows([...t.preconditions.map(x => ({...x, w:"pre"})), ...t.constraints.map(x => ({...x, w:"con"}))], [["Id", x => `<span class="mono">${esc(x.id)}</span> <span class="tag">${x.w === "pre" ? "precondition" : "constraint"}</span>`], ["Expression", x => `<span class="expr">${esc(x.expr)}</span>`], ["Class", x => esc(x.cls)], ["Meaning", x => `<span class="small">${esc(x.meaning)}</span>`]])}
+    <div class="sub">Obligations</div>${rows(t.obligations, [["Name", o => `<span class="mono">${esc(o.name)}</span>`], ["Statement", o => `<span class="small">${esc(o.statement)}</span>`], ["Category", o => esc(o.category)], ["Method", o => `<span class="tag">${esc(o.method)}</span>`]])}
+    ${effRows.length ? `<div class="sub">Cost-model effects</div>${rows(effRows, [["Kind", x => esc(x.k)], ["Id", x => `<span class="mono">${esc(x.id)}</span>`], ["Effect", x => `<span class="mono small">${esc(x.d)}</span>`]])}` : ""}
+    <div class="sub">Used in</div><div>${used.map(r => `<a href="#cases/${r.id}" class="tag ac" style="text-decoration:none">${esc(r.op)} ${esc(r.shape)}</a>`).join("") || `<span class="muted">—</span>`}</div>
+  </div></div>`;
+}
+
+/* ---------- Verification ---------- */
+function verification(){
+  const K = [["proved","c-proved","Proved","Discharged by SMT or a finite executable model for every legal binding."],["bounded","c-bounded","Bounded","Checked exhaustively within a recorded finite range of parameters."],["test","c-test","Test","Rounding and accumulation order, compiler lowering decisions, and per-call freshness. Every candidate is compared with the reference on a normal and an edge input at the exact shape, with inputs checked unchanged and its kernels and copy instructions inspected."],["unresolved","c-unresolved","Unresolved","No proof or bounded check recorded."],["counterexample","c-cex","Counterexample","A binding that violates the obligation."]];
+  const tot = Object.fromEntries(K.map(([k]) => [k, ROWS.reduce((a, r) => a + r.proof[k], 0)]));
+  const n = Object.values(tot).reduce((a, b) => a + b, 0);
+  const allR = ROWS.flatMap(r => r.rounds);
+  const exh = allR.filter(r => r.search?.exhaustive_ok).length, exhN = allR.filter(r => r.search).length;
+  const rep = allR.filter(r => r.reproof_same).length, repN = allR.filter(r => r.reproof_same != null).length;
+  const acc = allR.reduce((a, r) => a + (r.accepted || 0), 0), chk = allR.reduce((a, r) => a + (r.checked || 0), 0);
+  $("#v-verification").innerHTML = `<h1>Verification</h1>
+  <p class="lede">Every Template carries obligations that relate the refined program back to the coarse computation. The checker classifies each obligation in the final chain of every row; agents cannot write these verdicts.</p>
+  <div class="sec"><div class="sh"><h2>Obligation status</h2><span class="r">final chain of each row</span></div><div class="sb">
+    <div class="defs">${K.map(([k, c, nm, d]) => `<div><b><i class="${c}"></i>${nm} · ${tot[k]}</b>${d}</div>`).join("")}</div>
+    <div class="kv" style="margin:14px 0">
+      <div><b>${n}</b><span>obligations, ${ROWS.length} rows</span></div>
+      <div><b>${(100 * (tot.proved + tot.bounded) / n).toFixed(1)}%</b><span>proved or bounded</span></div>
+      <div><b>${exh} / ${exhN}</b><span>rounds whose MIP picks match exhaustive enumeration</span></div>
+      <div><b>${rep} / ${repN}</b><span>rounds where re-proof from scratch equals reuse</span></div>
+      <div><b>${acc} / ${chk}</b><span>candidate points accepted before compilation</span></div>
+    </div>
+    <div class="tbl"><table><tr><th>Row</th><th class="r">Proved</th><th class="r">Bounded</th><th class="r">Test</th><th class="r">Unresolved</th><th class="r">Cex</th><th class="r">Trusted assumptions</th><th style="width:30%">Distribution</th></tr>
+    ${ROWS.map(r => { const p = r.proof, m = K.reduce((a, [k]) => a + p[k], 0);
+      return `<tr class="click" data-case="${r.id}"><td>${esc(r.op)} <span class="mono">${esc(r.shape)}</span>${r.proof_rechecked ? ` <span class="tag" title="Status from the offline recheck of the frozen run inputs">rechecked</span>` : ""}</td>${K.map(([k]) => `<td class="r">${p[k]}</td>`).join("")}<td class="r">${r.assumptions.length}</td>
+      <td><div class="stack">${K.map(([k, c]) => p[k] ? `<i class="${c}" style="width:${100 * p[k] / m}%" title="${k} ${p[k]}"></i>` : "").join("")}</div></td></tr>` }).join("")}</table></div>
+    <p class="small muted" style="margin-top:10px">“Rechecked”: status taken from an offline recheck that read only the frozen inputs of that run.</p>
+  </div></div>
+  <div class="sec"><div class="sh"><h2>Tests and trusted assumptions</h2><span class="r">final chain of each row</span></div><div class="sb">
+    <p class="txt" style="margin-top:0">Test obligations are exercised on every candidate at the exact shape. Trusted assumptions are facts about the compiler and runtime that proofs take as premises; they are stated in the Template and are not checked by the loop.</p>
+    <div class="tbl"><table><tr><th>Row</th><th>Test obligations</th><th>Trusted assumptions</th></tr>
+    ${ROWS.map(r => `<tr><td style="white-space:nowrap">${esc(r.op)} <span class="mono">${esc(r.shape)}</span></td>
+      <td>${r.tests.map(t => `<span class="tag" title="${esc(t.template)}">${esc(t.name)}</span>`).join("")}</td>
+      <td>${r.assumptions.map(a => `<span class="tag wa" title="${esc(a.statement || "")}\n${esc(a.templates.join(", "))}">${esc(a.name)}</span>`).join("")}</td></tr>`).join("")}</table></div>
+    <p class="small muted" style="margin-top:8px">Hover a name for its statement and the Templates that state it.</p>
+  </div></div>`;
+  document.querySelectorAll("#v-verification tr.click").forEach(tr => tr.onclick = () => go(`cases/${tr.dataset.case}`));
+}
+
+/* ---------- routing ---------- */
+function bindTrefs(root){ document.querySelectorAll(root + " a.tref").forEach(a => a.onclick = e => { e.preventDefault(); go(`templates/${encodeURIComponent(a.dataset.t)}`) }) }
+function go(h){ if (location.hash.slice(1) !== h) location.hash = h; else route() }
+function route(){
+  const [v, arg] = (decodeURIComponent(location.hash.slice(1)) || "overview").split("/");
+  const view = ["overview","cases","templates","verification"].includes(v) ? v : "overview";
+  document.querySelectorAll("#tabs .tab").forEach(b => b.classList.toggle("on", b.dataset.v === view));
+  document.querySelectorAll("main > section").forEach(s => s.hidden = s.id !== "v-" + view);
+  if (view === "cases"){ if (arg && arg !== CUR.c){ CUR = {c: arg, r: null} } cases() }
+  else if (view === "templates"){ if (arg) TSEL = arg; templates() }
+  else if (view === "verification") verification();
+  else overview();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("#tabs .tab").forEach(b => b.onclick = () => go(b.dataset.v));
+$("#theme").onclick = () => { const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; r.dataset.theme = dark ? "light" : "dark" };
+addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
